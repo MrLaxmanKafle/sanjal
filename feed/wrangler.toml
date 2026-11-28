@@ -1,0 +1,9 @@
+# Local development and deploy config for the Sanjal feed Worker.
+name = "sanjal-feed"
+main = "dist/worker.js"
+compatibility_date = "2025-06-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sanjal-feed"
+database_id = "local-preview"
