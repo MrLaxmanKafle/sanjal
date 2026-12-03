@@ -1,0 +1,27 @@
+# Sanjal chat Worker: page + API + live connections.
+name = "sanjal-chat"
+main = "src/worker.js"
+compatibility_date = "2025-06-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sanjal-chat"
+database_id = "local-preview"   # replace with the real id when the database is created
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+[vars]
+# "1" shows the sign-in code on screen instead of sending an SMS. For testing only:
+# set it to "0" before real people use it, once an SMS provider is connected.
+DEV_CODES = "1"
