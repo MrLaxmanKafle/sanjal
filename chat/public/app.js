@@ -175,7 +175,7 @@
     }
     try {
       const data = await res.json();
-      if (res.status === 401 && state.me) { state.me = null; renderAuth(); }
+      if (res.status === 401 && state.me) { state.me = null; store.set('sj_me', null); renderAuth(); }
       return data;
     } catch {
       return { ok: false, error: 'other' };
@@ -293,6 +293,7 @@
 
   function signedIn(user) {
     state.me = user;
+    store.set('sj_me', user);
     if (!user.name) { auth.step = 'name'; return renderAuth(); }
     auth.step = 'phone';
     auth.national = '';
@@ -330,6 +331,7 @@
 
   async function signOut() {
     await api('/auth/logout', {});
+    store.set('sj_me', null);
     state.me = null;
     state.chats.clear();
     state.messages.clear();
@@ -647,9 +649,14 @@
   });
 
   // ---------- start ----------
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { /* app still works without it */ }));
+  }
   document.documentElement.lang = lang;
   api('/me').then((res) => {
-    if (res.ok && res.user) signedIn(res.user);
+    if (res.ok) store.set('sj_me', res.user || null);
+    const user = res.ok ? res.user : store.get('sj_me', null); // no connection: open with the last known sign-in
+    if (user) signedIn(user);
     else renderAuth();
   });
 })();

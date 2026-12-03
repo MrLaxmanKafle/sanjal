@@ -14,6 +14,26 @@ What works now:
 - English and Nepali interface; Devanagari text works everywhere.
 - Small and quick: no framework, no web fonts, about 15 KB compressed.
 
+## Brand
+
+सञ्जाल is सम् (together) + जाल (net): a net that joins people. The logo is
+the letter S drawn as one bright thread through the knots of a woven net,
+with one gold knot for the person at the centre of their own network.
+
+- `public/icon.svg`: the app icon. `public/logo.svg`: icon with the name.
+- `brand/`: source files (light and dark logo, one-colour mark, maskable
+  icon, link preview image) and `brand-sheet.png` showing them together.
+- Colours: crimson `#C8102E`, blue `#1D3F8F`, gold `#FFC83D`, ink `#16181D`,
+  paper `#FBFAF7`.
+
+The PNG icons in `public/` are rendered from the SVGs.
+
+## Install on a phone
+
+The app has a web manifest and a service worker (`public/sw.js`), so
+"Add to Home screen" installs it with its own icon and it opens without a
+connection. Messages are not cached by the service worker.
+
 ## How it is built
 
 One Cloudflare Worker, `sanjal-chat`:
