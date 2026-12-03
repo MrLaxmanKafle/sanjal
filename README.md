@@ -17,3 +17,8 @@ bound as `WAITLIST` for waitlist emails.
 - Run `python3 site/build-worker.py` to rebuild `site/worker.js`.
 - Deploy `site/worker.js` to the `sanjal-site` Worker. This is manual for
   now; merging to `main` does not publish.
+
+## Chat
+
+`chat/` is the messaging app (step 1: phone sign-in, chat list, live
+one-to-one chats). Not deployed yet. See `chat/README.md`.
