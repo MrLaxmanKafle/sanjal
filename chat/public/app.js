@@ -7,6 +7,14 @@
   const WORDS = {
     en: {
       tagline: 'Fast, simple messaging for Nepal and Nepalis everywhere.',
+      signInTitle: 'Sign in',
+      signInHelp: 'Use your Google account. It takes a few seconds.',
+      google: 'Continue with Google',
+      or: 'or',
+      notSetUp: 'Sign-in is not set up yet.',
+      email: 'Email address',
+      newChatHelpEmail: 'Enter the email address of someone who uses Sanjal.',
+      noChatsEmail: 'No chats yet. Start one with an email address.',
       phoneTitle: 'Your phone number',
       phoneHelp: 'We will send a 6-digit code to check it is yours.',
       phone: 'Phone number',
@@ -41,20 +49,31 @@
       otherLang: 'नेपाली',
       errors: {
         bad_phone: 'That phone number does not look right.',
+        bad_email: 'That email address does not look right.',
+        google_failed: 'Google sign-in did not work. Please try again.',
+        google_not_set_up: 'Google sign-in is not set up yet.',
         bad_code: 'That code is not right. Check and try again.',
         code_expired: 'That code has expired. Send a new one.',
         too_many_tries: 'Too many tries. Send a new code.',
         wait: 'Please wait a moment before asking for another code.',
         sms_not_set_up: 'Sign-in by SMS is not set up yet.',
         bad_name: 'Please enter your name.',
-        thats_you: 'That is your own number.',
-        not_on_sanjal: 'Nobody with that number is on Sanjal yet.',
+        thats_you: 'That is you.',
+        not_on_sanjal: 'They are not on Sanjal yet. Ask them to sign in first.',
         network: 'Could not reach Sanjal. Check your connection.',
         other: 'Something went wrong. Please try again.',
       },
     },
     ne: {
       tagline: 'नेपाल र संसारभरका नेपालीका लागि छिटो, सजिलो सन्देश।',
+      signInTitle: 'साइन इन गर्नुहोस्',
+      signInHelp: 'आफ्नो Google खाता प्रयोग गर्नुहोस्। केही सेकेन्ड मात्र लाग्छ।',
+      google: 'Google बाट अगाडि बढ्नुहोस्',
+      or: 'वा',
+      notSetUp: 'साइन इन अझै तयार छैन।',
+      email: 'इमेल ठेगाना',
+      newChatHelpEmail: 'Sanjal चलाउने व्यक्तिको इमेल ठेगाना लेख्नुहोस्।',
+      noChatsEmail: 'अहिलेसम्म कुनै कुराकानी छैन। इमेल ठेगानाबाट सुरु गर्नुहोस्।',
       phoneTitle: 'तपाईंको फोन नम्बर',
       phoneHelp: 'नम्बर तपाईंकै हो भनी जाँच्न हामी ६ अङ्कको कोड पठाउँछौं।',
       phone: 'फोन नम्बर',
@@ -89,14 +108,17 @@
       otherLang: 'English',
       errors: {
         bad_phone: 'यो फोन नम्बर मिलेन।',
+        bad_email: 'यो इमेल ठेगाना मिलेन।',
+        google_failed: 'Google साइन इन भएन। फेरि प्रयास गर्नुहोस्।',
+        google_not_set_up: 'Google साइन इन अझै तयार छैन।',
         bad_code: 'कोड मिलेन। फेरि जाँचेर लेख्नुहोस्।',
         code_expired: 'कोडको समय सकियो। नयाँ कोड पठाउनुहोस्।',
         too_many_tries: 'धेरै पटक प्रयास भयो। नयाँ कोड पठाउनुहोस्।',
         wait: 'अर्को कोड माग्नु अघि एकछिन पर्खनुहोस्।',
         sms_not_set_up: 'SMS बाट साइन इन अझै तयार छैन।',
         bad_name: 'कृपया आफ्नो नाम लेख्नुहोस्।',
-        thats_you: 'यो त तपाईंकै नम्बर हो।',
-        not_on_sanjal: 'यो नम्बर भएको कोही Sanjal मा छैन।',
+        thats_you: 'यो त तपाईं नै हो।',
+        not_on_sanjal: 'उहाँ अझै Sanjal मा हुनुहुन्न। पहिले साइन इन गर्न भन्नुहोस्।',
         network: 'Sanjal सँग जोडिन सकिएन। इन्टरनेट जाँच्नुहोस्।',
         other: 'केही गडबड भयो। फेरि प्रयास गर्नुहोस्।',
       },
@@ -184,11 +206,12 @@
 
   const COLORS = ['#c8102e', '#1d3f8f', '#0f8a5f', '#b45f06', '#7b3fa0', '#0b7285', '#a61e4d', '#5c6b1e'];
   function avatar(person, small) {
-    const label = (person.name || person.phone || '?').trim();
+    const label = (person.name || person.email || person.phone || '?').trim();
     const first = [...label.replace(/^\+/, '')][0] || '?';
     return h('div', { class: 'avatar' + (small ? ' small' : ''), style: `background:${COLORS[person.id % COLORS.length]}`, 'aria-hidden': 'true', text: first.toUpperCase() });
   }
-  const displayName = (person) => person.name || person.phone;
+  const handle = (person) => person.email || person.phone || '';
+  const displayName = (person) => person.name || handle(person);
 
   const locale = () => (lang === 'ne' ? 'ne-NP' : undefined);
   const timeOf = (ms) => new Date(ms).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
@@ -209,6 +232,7 @@
   }
 
   // ---------- sign-in screens ----------
+  let config = { google: false, phone: false }; // which ways of signing in the server offers
   const auth = { step: 'phone', dial: store.get('sj_dial', '+977'), national: '', phone: '', devCode: '', error: '', busy: false };
 
   function langButton(rerender) {
@@ -226,6 +250,26 @@
       COUNTRIES.map(([dial, name]) => h('option', { value: dial, selected: dial === value, text: `${dial} ${name}` })));
   }
 
+  function googleButton() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const g = document.createElementNS(NS, 'svg');
+    g.setAttribute('viewBox', '0 0 48 48');
+    g.setAttribute('aria-hidden', 'true');
+    g.setAttribute('class', 'g-logo');
+    for (const [fill, d] of [
+      ['#EA4335', 'M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.5 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.6 17.7 9.5 24 9.5z'],
+      ['#4285F4', 'M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.500-4.700 7.200l7.600 5.900c4.400-4.100 6.900-10.100 6.900-17.600z'],
+      ['#FBBC05', 'M10.500 28.700c-.5-1.500-.8-3.100-.8-4.700s.3-3.200.8-4.700l-7.900-6.100C.9 16.500 0 20.100 0 24s.9 7.500 2.600 10.800l7.900-6.100z'],
+      ['#34A853', 'M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.600-5.900c-2.100 1.400-4.900 2.300-8.300 2.300-6.300 0-11.600-4.200-13.500-9.900l-7.900 6.100C6.500 42.600 14.600 48 24 48z'],
+    ]) {
+      const path = document.createElementNS(NS, 'path');
+      path.setAttribute('fill', fill);
+      path.setAttribute('d', d);
+      g.append(path);
+    }
+    return h('a', { class: 'btn google', href: '/api/auth/google/start' }, g, h('span', { text: t.google }));
+  }
+
   function renderAuth() {
     closeSocket();
     document.title = 'Sanjal';
@@ -233,7 +277,14 @@
     const error = h('div', { class: 'error', role: 'alert', text: auth.error });
     const setBusy = (form, busy) => { auth.busy = busy; form.querySelector('.btn').disabled = busy; };
 
-    if (auth.step === 'phone') {
+    if (auth.step === 'phone' && !config.phone) {
+      // Sign in with Google is the way in for now.
+      card.append(h('p', { text: t.tagline }), h('h1', { text: t.signInTitle }),
+        h('p', { text: config.google ? t.signInHelp : t.notSetUp }),
+        config.google ? googleButton() : null, error,
+        h('div', { class: 'auth-foot' }, h('span'), langButton(renderAuth)));
+      root.replaceChildren(h('main', { class: 'auth' }, card));
+    } else if (auth.step === 'phone') {
       const input = h('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel-national', placeholder: '98XXXXXXXX', 'aria-label': t.phone, value: auth.national, required: true });
       const form = h('form', { onsubmit: async (e) => {
         e.preventDefault();
@@ -250,9 +301,11 @@
         h('h1', { text: t.phoneTitle }), h('p', { text: t.phoneHelp }),
         h('div', { class: 'field' }, countrySelect(auth.dial, (v) => { auth.dial = v; }), input),
         error, h('button', { class: 'btn', text: t.next }));
-      card.append(h('p', { text: t.tagline }), form, h('div', { class: 'auth-foot' }, h('span'), langButton(renderAuth)));
+      card.append(h('p', { text: t.tagline }),
+        config.google ? googleButton() : null, config.google ? h('div', { class: 'or', text: t.or }) : null,
+        form, h('div', { class: 'auth-foot' }, h('span'), langButton(renderAuth)));
       root.replaceChildren(h('main', { class: 'auth' }, card));
-      input.focus();
+      if (!config.google) input.focus();
     } else if (auth.step === 'code') {
       const input = h('input', { class: 'input code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '••••••', 'aria-label': t.codeTitle, required: true });
       const form = h('form', { onsubmit: async (e) => {
@@ -318,7 +371,7 @@
         els.chats,
         h('footer', { class: 'list-foot' },
           avatar(state.me, true),
-          h('div', { class: 'who' }, state.me.name, h('small', { text: state.me.phone })),
+          h('div', { class: 'who' }, state.me.name, h('small', { text: handle(state.me) })),
           langButton(() => { const id = state.openId; startApp(); if (id) showChat(id); }),
           h('button', { type: 'button', text: t.signOut, onclick: signOut }))),
       els.convo);
@@ -359,7 +412,7 @@
     const chats = sortedChats();
     let unreadTotal = 0;
     if (!chats.length) {
-      els.chats.replaceChildren(h('div', { class: 'empty' }, t.noChats, h('button', { class: 'btn', type: 'button', text: t.newChat, onclick: openNewChat })));
+      els.chats.replaceChildren(h('div', { class: 'empty' }, config.google ? t.noChatsEmail : t.noChats, h('button', { class: 'btn', type: 'button', text: t.newChat, onclick: openNewChat })));
     } else {
       els.chats.replaceChildren(...chats.map((chat) => {
         unreadTotal += chat.unread;
@@ -384,21 +437,24 @@
   }
 
   function openNewChat() {
+    const byEmail = !state.me.phone; // people who signed in with Google find each other by email
     let dial = store.get('sj_dial', '+977');
-    const input = h('input', { class: 'input', type: 'tel', inputmode: 'tel', placeholder: '98XXXXXXXX', 'aria-label': t.phone, required: true });
+    const input = byEmail
+      ? h('input', { class: 'input', type: 'email', inputmode: 'email', autocomplete: 'off', autocapitalize: 'none', placeholder: 'name@gmail.com', 'aria-label': t.email, required: true })
+      : h('input', { class: 'input', type: 'tel', inputmode: 'tel', placeholder: '98XXXXXXXX', 'aria-label': t.phone, required: true });
     const error = h('div', { class: 'error', role: 'alert' });
     const dialog = h('dialog', { 'aria-labelledby': 'new-chat-title', onclose: () => dialog.remove() },
       h('form', { onsubmit: async (e) => {
         e.preventDefault();
-        const res = await api('/chats', { phone: dial + input.value.replace(/\D/g, '').replace(/^0+/, '') });
+        const res = await api('/chats', byEmail ? { email: input.value } : { phone: dial + input.value.replace(/\D/g, '').replace(/^0+/, '') });
         if (!res.ok) { error.textContent = errorText(res.error); return; }
         state.chats.set(res.chat.id, res.chat);
         dialog.close();
         location.hash = '#/c/' + res.chat.id;
         renderChatList();
       } },
-        h('h2', { id: 'new-chat-title', text: t.newChat }), h('p', { text: t.newChatHelp }),
-        h('div', { class: 'field' }, countrySelect(dial, (v) => { dial = v; }), input), error,
+        h('h2', { id: 'new-chat-title', text: t.newChat }), h('p', { text: byEmail ? t.newChatHelpEmail : t.newChatHelp }),
+        h('div', { class: 'field' }, byEmail ? null : countrySelect(dial, (v) => { dial = v; }), input), error,
         h('div', { class: 'dialog-actions' },
           h('button', { class: 'btn ghost', type: 'button', text: t.cancel, onclick: () => dialog.close() }),
           h('button', { class: 'btn', text: t.open }))));
@@ -497,7 +553,7 @@
       h('header', { class: 'bar' },
         h('button', { class: 'icon-btn back', type: 'button', 'aria-label': t.back, onclick: () => { location.hash = '#/'; } }, icon(ICONS.back)),
         avatar(chat.other, true),
-        h('h2', {}, displayName(chat.other), chat.other.name ? h('div', { class: 'sub', text: chat.other.phone }) : null)),
+        h('h2', {}, displayName(chat.other), chat.other.name ? h('div', { class: 'sub', text: handle(chat.other) }) : null)),
       els.messages,
       h('form', { class: 'composer', onsubmit: (e) => { e.preventDefault(); submit(); } }, input, sendBtn));
     renderMessages(true);
@@ -653,10 +709,24 @@
     addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { /* app still works without it */ }));
   }
   document.documentElement.lang = lang;
-  api('/me').then((res) => {
-    if (res.ok) store.set('sj_me', res.user || null);
-    const user = res.ok ? res.user : store.get('sj_me', null); // no connection: open with the last known sign-in
+  (async () => {
+    // Coming back from Google: the signed token is in the address after the #.
+    const back = new URLSearchParams(location.hash.slice(1));
+    if (back.has('id_token') || back.has('error')) {
+      history.replaceState(null, '', location.pathname);
+      if (back.has('id_token')) {
+        const res = await api('/auth/google', { token: back.get('id_token') });
+        if (!res.ok) auth.error = errorText(res.error);
+      } else if (back.get('error') !== 'access_denied') {
+        auth.error = errorText('google_failed');
+      }
+    }
+    const [me, conf] = await Promise.all([api('/me'), api('/config')]);
+    if (conf.ok) { config = { google: conf.google, phone: conf.phone }; store.set('sj_config', config); }
+    else config = store.get('sj_config', config);
+    if (me.ok) store.set('sj_me', me.user || null);
+    const user = me.ok ? me.user : store.get('sj_me', null); // no connection: open with the last known sign-in
     if (user) signedIn(user);
     else renderAuth();
-  });
+  })();
 })();

@@ -1,7 +1,9 @@
 -- Sanjal chat: database schema for Cloudflare D1 (SQLite).
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  phone TEXT NOT NULL UNIQUE,          -- E.164, for example +9779812345678
+  email TEXT UNIQUE COLLATE NOCASE,    -- from Sign in with Google
+  google_sub TEXT UNIQUE,              -- Google's permanent id for the account
+  phone TEXT UNIQUE,                   -- E.164, for example +9779812345678 (phone sign-in, not used for now)
   name TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );

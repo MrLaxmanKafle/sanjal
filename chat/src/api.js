@@ -1,5 +1,7 @@
 // Sanjal chat API. Runs in the Cloudflare Worker, backed by D1 (env.DB).
 // Every response is JSON. Auth is a random session token in an HttpOnly cookie.
+// People sign in with Google (env.GOOGLE_CLIENT_ID). Phone codes are still here
+// for later, and only work in test mode (env.DEV_CODES = "1") until SMS is connected.
 // After a change is saved, the people in that chat are told through their Hub
 // (env.HUB), which pushes the event down their open WebSockets.
 
@@ -17,7 +19,7 @@ function json(body, status = 200, headers = {}) {
     headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers },
   });
 }
-const fail = (error, status = 400, extra = {}) => json({ ok: false, error, ...extra }, status);
+const fail = (error, status = 400, extra = {}, headers = {}) => json({ ok: false, error, ...extra }, status, headers);
 const now = () => Date.now();
 
 // ---------- helpers ----------
@@ -51,6 +53,11 @@ function normalizePhone(value) {
   return '+' + digits;
 }
 
+function normalizeEmail(value) {
+  const email = String(value ?? '').trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : '';
+}
+
 function cleanText(value, max) {
   return String(value ?? '')
     .replace(/\r\n/g, '\n')
@@ -77,12 +84,12 @@ async function currentUser(request, env) {
   const token = readCookie(request, 'sid');
   if (!/^[0-9a-f]{64}$/.test(token)) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.phone, u.name, s.created_at AS session_at
+    `SELECT u.id, u.phone, u.email, u.name, s.created_at AS session_at
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ?`,
   ).bind(token).first();
   if (!row) return null;
   if (now() - row.session_at > SESSION_DAYS * 86400 * 1000) return null;
-  return { id: row.id, phone: row.phone, name: row.name };
+  return { id: row.id, phone: row.phone, email: row.email, name: row.name };
 }
 
 async function readJson(request) {
@@ -134,7 +141,7 @@ async function memberIds(env, chatId) {
 // how many messages are unread, and how far the other person has read.
 const CHAT_LIST_SQL = `
   SELECT c.id, c.kind, me.last_read_id AS my_read,
-         o.user_id AS other_id, ou.name AS other_name, ou.phone AS other_phone, o.last_read_id AS other_read,
+         o.user_id AS other_id, ou.name AS other_name, ou.phone AS other_phone, ou.email AS other_email, o.last_read_id AS other_read,
          m.id AS m_id, m.user_id AS m_user, m.body AS m_body, m.created_at AS m_at, m.client_id AS m_client,
          (SELECT COUNT(*) FROM messages x WHERE x.chat_id = c.id AND x.id > me.last_read_id AND x.user_id != me.user_id) AS unread
     FROM chat_members me
@@ -148,7 +155,7 @@ function shapeChat(row) {
   return {
     id: row.id,
     kind: row.kind,
-    other: { id: row.other_id, name: row.other_name, phone: row.other_phone },
+    other: { id: row.other_id, name: row.other_name, phone: row.other_phone, email: row.other_email },
     last: row.m_id
       ? { id: row.m_id, chatId: row.id, from: row.m_user, body: row.m_body, at: row.m_at, clientId: row.m_client }
       : null,
@@ -203,10 +210,120 @@ async function authVerify(request, env) {
   }
   await env.DB.prepare('DELETE FROM login_codes WHERE phone = ?').bind(phone).run();
   await env.DB.prepare('INSERT OR IGNORE INTO users (phone, created_at) VALUES (?, ?)').bind(phone, now()).run();
-  const user = await env.DB.prepare('SELECT id, phone, name FROM users WHERE phone = ?').bind(phone).first();
+  const user = await env.DB.prepare('SELECT id, phone, email, name FROM users WHERE phone = ?').bind(phone).first();
+  return json({ ok: true, user }, 200, { 'set-cookie': await startSession(request, env, user.id) });
+}
+
+async function startSession(request, env, userId) {
   const token = randomHex(32);
-  await env.DB.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)').bind(token, user.id, now()).run();
-  return json({ ok: true, user }, 200, { 'set-cookie': sessionCookie(request, token, SESSION_DAYS * 86400) });
+  await env.DB.prepare('INSERT INTO sessions (token, user_id, created_at) VALUES (?, ?, ?)').bind(token, userId, now()).run();
+  return sessionCookie(request, token, SESSION_DAYS * 86400);
+}
+
+// ---------- Sign in with Google ----------
+// The browser is sent to Google, which sends it back to our page with a signed
+// ID token in the URL fragment. The page posts that token here and we check
+// Google's signature, that it was issued for our client id, and that it carries
+// the one-time nonce we put in a cookie before leaving. No client secret is needed.
+
+const GOOGLE_AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+const GOOGLE_JWKS_URL = 'https://www.googleapis.com/oauth2/v3/certs';
+const GOOGLE_ISSUERS = ['https://accounts.google.com', 'accounts.google.com'];
+const NONCE_MINUTES = 10;
+let googleKeys = { at: 0, keys: [] };
+
+function nonceCookie(request, value, maxAge) {
+  const secure = new URL(request.url).protocol === 'https:' ? '; Secure' : '';
+  return `gnonce=${value}; Path=/api/auth; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+}
+
+function googleStart(request, env) {
+  if (!env.GOOGLE_CLIENT_ID) return fail('google_not_set_up', 503);
+  const nonce = randomHex(16);
+  const to = new URL(env.GOOGLE_AUTH_URL || GOOGLE_AUTH_URL);
+  to.searchParams.set('client_id', env.GOOGLE_CLIENT_ID);
+  to.searchParams.set('redirect_uri', new URL(request.url).origin + '/');
+  to.searchParams.set('response_type', 'id_token');
+  to.searchParams.set('scope', 'openid email profile');
+  to.searchParams.set('nonce', nonce);
+  to.searchParams.set('prompt', 'select_account');
+  return new Response(null, {
+    status: 302,
+    headers: { location: to.toString(), 'set-cookie': nonceCookie(request, nonce, NONCE_MINUTES * 60), 'cache-control': 'no-store' },
+  });
+}
+
+function base64UrlBytes(text) {
+  const b64 = text.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4)), (c) => c.charCodeAt(0));
+}
+
+async function googleKey(env, kid) {
+  for (const refresh of [false, true]) {
+    if (refresh || now() - googleKeys.at > 3600 * 1000) {
+      const res = await fetch(env.GOOGLE_JWKS_URL || GOOGLE_JWKS_URL);
+      if (!res.ok) return null;
+      googleKeys = { at: now(), keys: (await res.json()).keys || [] };
+    }
+    const key = googleKeys.keys.find((k) => k.kid === kid && k.kty === 'RSA');
+    if (key) return key;
+  }
+  return null;
+}
+
+// Returns the token's claims if everything checks out, otherwise null.
+async function verifyGoogleToken(env, token, nonce) {
+  const parts = String(token ?? '').split('.');
+  if (parts.length !== 3 || token.length > 8192) return null;
+  let header, claims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(base64UrlBytes(parts[0])));
+    claims = JSON.parse(new TextDecoder().decode(base64UrlBytes(parts[1])));
+  } catch {
+    return null;
+  }
+  if (header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
+  const jwk = await googleKey(env, header.kid);
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey('jwk', { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const signed = new TextEncoder().encode(parts[0] + '.' + parts[1]);
+  let good = false;
+  try { good = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, base64UrlBytes(parts[2]), signed); } catch { good = false; }
+  if (!good) return null;
+  if (!GOOGLE_ISSUERS.includes(claims.iss)) return null;
+  if (claims.aud !== env.GOOGLE_CLIENT_ID) return null;
+  if (typeof claims.exp !== 'number' || claims.exp * 1000 < now() - 60000) return null;
+  if (!nonce || typeof claims.nonce !== 'string' || !safeEqual(claims.nonce, nonce)) return null;
+  if (typeof claims.sub !== 'string' || !claims.sub) return null;
+  if (claims.email_verified !== true && claims.email_verified !== 'true') return null;
+  return claims;
+}
+
+async function authGoogle(request, env) {
+  if (!env.GOOGLE_CLIENT_ID) return fail('google_not_set_up', 503);
+  const data = await readJson(request);
+  const nonce = readCookie(request, 'gnonce');
+  const clearNonce = nonceCookie(request, '', 0);
+  const claims = /^[0-9a-f]{32}$/.test(nonce) ? await verifyGoogleToken(env, data?.token, nonce) : null;
+  const email = normalizeEmail(claims?.email);
+  if (!claims || !email) return fail('google_failed', 401, {}, { 'set-cookie': clearNonce });
+
+  let user = await env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(claims.sub).first();
+  if (user) {
+    // Keep the email current if the person changed it at Google.
+    await env.DB.prepare('UPDATE OR IGNORE users SET email = ? WHERE id = ?').bind(email, user.id).run();
+  } else {
+    const name = cleanText(claims.name, MAX_NAME).replace(/\n/g, ' ');
+    const made = await env.DB.prepare('INSERT OR IGNORE INTO users (email, google_sub, name, created_at) VALUES (?, ?, ?, ?)')
+      .bind(email, claims.sub, name, now()).run();
+    if (!made.meta.changes) return fail('google_failed', 401, {}, { 'set-cookie': clearNonce });
+  }
+  user = await env.DB.prepare('SELECT id, phone, email, name FROM users WHERE google_sub = ?').bind(claims.sub).first();
+  const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  headers.append('set-cookie', await startSession(request, env, user.id));
+  headers.append('set-cookie', clearNonce);
+  return new Response(JSON.stringify({ ok: true, user }), { headers });
 }
 
 async function logout(request, env) {
@@ -233,14 +350,21 @@ async function listChats(env, user) {
   return json({ ok: true, chats: results.map(shapeChat) });
 }
 
-// Open (or start) a one-to-one chat with the person who has this phone number.
+// Open (or start) a one-to-one chat with the person who has this email address or phone number.
 async function openChat(request, env, user) {
   const data = await readJson(request);
-  const phone = normalizePhone(data?.phone);
-  if (!phone) return fail('bad_phone');
-  if (phone === user.phone) return fail('thats_you');
-  const other = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+  let other;
+  if (data?.email !== undefined) {
+    const email = normalizeEmail(data.email);
+    if (!email) return fail('bad_email');
+    other = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
+  } else {
+    const phone = normalizePhone(data?.phone);
+    if (!phone) return fail('bad_phone');
+    other = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+  }
   if (!other) return fail('not_on_sanjal', 404);
+  if (other.id === user.id) return fail('thats_you');
   const key = `${Math.min(user.id, other.id)}:${Math.max(user.id, other.id)}`;
   await env.DB.prepare("INSERT OR IGNORE INTO chats (kind, direct_key, created_at) VALUES ('direct', ?, ?)").bind(key, now()).run();
   const chat = await env.DB.prepare('SELECT id FROM chats WHERE direct_key = ?').bind(key).first();
@@ -292,7 +416,7 @@ async function sendMessage(request, env, user, chatId) {
       env.DB.prepare('UPDATE chat_members SET last_read_id = MAX(last_read_id, ?) WHERE chat_id = ? AND user_id = ?').bind(row.id, chatId, user.id),
     ]);
     const members = await memberIds(env, chatId);
-    await push(env, members, { type: 'message', message, sender: { id: user.id, name: user.name, phone: user.phone } });
+    await push(env, members, { type: 'message', message, sender: { id: user.id, name: user.name, phone: user.phone, email: user.email } });
   }
   return json({ ok: true, message });
 }
@@ -319,6 +443,11 @@ export async function handleApi(request, env) {
   const method = request.method;
   if (method !== 'GET' && !sameOrigin(request)) return fail('forbidden', 403);
 
+  if (path === '/api/config' && method === 'GET') {
+    return json({ ok: true, google: !!env.GOOGLE_CLIENT_ID, phone: env.DEV_CODES === '1' });
+  }
+  if (path === '/api/auth/google/start' && method === 'GET') return googleStart(request, env);
+  if (path === '/api/auth/google' && method === 'POST') return authGoogle(request, env);
   if (path === '/api/auth/start' && method === 'POST') return authStart(request, env);
   if (path === '/api/auth/verify' && method === 'POST') return authVerify(request, env);
   if (path === '/api/auth/logout' && method === 'POST') return logout(request, env);

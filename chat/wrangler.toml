@@ -22,6 +22,9 @@ tag = "v1"
 new_sqlite_classes = ["Hub"]
 
 [vars]
-# "1" shows the sign-in code on screen instead of sending an SMS. For testing only:
-# set it to "0" before real people use it, once an SMS provider is connected.
-DEV_CODES = "1"
+# Sign in with Google. Paste the OAuth client id from Google Cloud here
+# (it looks like 1234567890-abc123.apps.googleusercontent.com). It is not a secret.
+GOOGLE_CLIENT_ID = ""
+# "1" turns on phone sign-in in test mode: the code is shown on screen instead of
+# being sent by SMS, so anyone can sign in as any number. Keep "0" for real use.
+DEV_CODES = "0"

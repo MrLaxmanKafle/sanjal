@@ -68,6 +68,14 @@ svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width:
   font-weight: 600; font-size: 17px;
 }
 .btn:disabled { opacity: 0.55; cursor: default; }
+.btn.google {
+  display: flex; align-items: center; justify-content: center; gap: 12px; text-decoration: none;
+  background: #ffffff; color: #1f1f1f; border: 1px solid #747775; font-weight: 500;
+}
+.btn.google:hover { background: #f6f8fc; }
+.g-logo { width: 20px; height: 20px; stroke: none; }
+.or { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; margin: 18px 0; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .link { color: var(--accent); font-weight: 600; padding: 10px 0; }
 .error { color: var(--accent); min-height: 1.45em; margin: 8px 0; font-size: 14px; }
 .dev-code { background: var(--accent-soft); border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
