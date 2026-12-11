@@ -81,12 +81,19 @@ To try Google sign-in locally without a Google client, tests point
 `GOOGLE_AUTH_URL` and `GOOGLE_JWKS_URL` (in `.dev.vars`) at a stand-in
 server. Never set those two in production.
 
-## Deploy (not done yet)
+## Deploy
 
-1. `npx wrangler d1 create sanjal-chat`, put the id in `wrangler.toml`, then
-   `npx wrangler d1 execute sanjal-chat --remote --file schema.sql`.
-2. `npx wrangler deploy`.
-3. Attach a domain once we decide where it lives.
+The app goes to https://chat.sanjal.com. From a computer signed in to
+Cloudflare (`npx wrangler login`):
+
+```
+cd chat
+./deploy.sh
+```
+
+The script creates the `sanjal-chat` database the first time, writes its id
+into `wrangler.toml`, applies `schema.sql` (safe to repeat) and deploys the
+Worker. Commit the `wrangler.toml` change it makes.
 
 ## Not in this step
 

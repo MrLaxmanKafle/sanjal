@@ -3,6 +3,9 @@ name = "sanjal-chat"
 main = "src/worker.js"
 compatibility_date = "2025-06-01"
 
+# The app's address. sanjal.com is already on Cloudflare, so this creates the DNS record itself.
+routes = [{ pattern = "chat.sanjal.com", custom_domain = true }]
+
 [assets]
 directory = "./public"
 binding = "ASSETS"
